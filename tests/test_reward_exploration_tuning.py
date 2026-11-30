@@ -8,6 +8,7 @@ import sys
 import types
 
 import pandas as pd
+import pytest
 import yaml
 
 from example.reward_exploration.tuning import stage, tuning_utils
@@ -91,6 +92,37 @@ def test_shared_reward_tuning_results_and_slurm_script(tmp_path):
     assert "tar -czf models.tar.gz models && rm -rf models" in script
     assert "tar -czf fit_plots.tar.gz fit_plots && rm -rf fit_plots" in script
     assert "test_dataset" not in script
+
+
+def test_reward_tuning_score_excludes_exact_rate_and_simplifies_by_default(
+    tmp_path, monkeypatch
+):
+    pd.DataFrame({"episodic_cumul_reward": [12.0]}).to_pickle(
+        tmp_path / "statistical_analysis.pkl"
+    )
+    pd.DataFrame(
+        {
+            "found_solution": [True],
+            "ground_truth_circuit": ["R1"],
+            "best_circuit": ["R1-R2"],
+            "best_param": [[1.0, 2.0]],
+        }
+    ).to_pickle(tmp_path / "eval_results.pkl")
+
+    simplified = []
+
+    def fake_simplify(circuit, parameters):
+        simplified.append((circuit, parameters))
+        return "R1", parameters
+
+    monkeypatch.setattr(tuning_utils, "simplify", fake_simplify)
+    monkeypatch.setattr(tuning_utils, "are_circuit_equivalent", lambda *args: False)
+
+    score, components = tuning_utils.compute_score(tmp_path, reward_sample_size=1)
+
+    assert score == pytest.approx(1.0)
+    assert components == pytest.approx((1.0, 1.0, 0.0))
+    assert simplified == [("R1-R2", [1.0, 2.0])]
 
 
 def test_shared_reward_worker_configures_runtime_before_full_budget_recovery(

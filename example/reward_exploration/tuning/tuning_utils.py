@@ -581,16 +581,17 @@ def compute_score(
     results_dir: Union[str, Path],
     reward_sample_size: int,
     reward_range: list = [-12, 12],
-    include_exact_rate: bool = True,
-    simplify_redundancy: bool = False,
+    include_exact_rate: bool = False,
+    simplify_redundancy: bool = True,
 ) -> Tuple[float, Tuple[float, float, float]]:
     """Compute the score to maximize for hyperparameter tuning.
 
-    The score is computed as the average of three components:
+    By default, the score is computed as the average of the first two components:
     1. Average mean reward over the last ``reward_sample_size`` episodes.
     2. Average success rate over all episodes.
-    3. Average exact success rate over all episodes, i.e., the fraction of episodes where
-       the predicted circuit is exactly equivalent to the ground truth circuit.
+
+    The exact success rate is also calculated and returned for reporting, but it is included
+    in the score only when ``include_exact_rate=True``.
 
     Parameters
     ----------
@@ -602,10 +603,10 @@ def compute_score(
         The range [min, max] of rewards for normalization, by default [-12, 12].
     include_exact_rate : bool, optional
         Whether to include the exact success rate in the score calculation,
-        by default True.
+        by default False.
     simplify_redundancy : bool, optional
         Whether to simplify circuits by removing redundant resistors before checking
-        equivalence, by default False.
+        equivalence, by default True.
     Returns
     -------
     avg_score : float
