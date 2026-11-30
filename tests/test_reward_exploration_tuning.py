@@ -91,6 +91,9 @@ def test_shared_reward_tuning_results_and_slurm_script(tmp_path):
     assert "set -euo pipefail" in script
     assert "tar -czf models.tar.gz models && rm -rf models" in script
     assert "tar -czf fit_plots.tar.gz fit_plots && rm -rf fit_plots" in script
+    assert "tar -czf checkpoints.tar.gz.tmp checkpoints" in script
+    assert "mv checkpoints.tar.gz.tmp checkpoints.tar.gz" in script
+    assert '! -name "$latest_checkpoint" -exec rm -rf -- {} +' in script
     assert "test_dataset" not in script
 
 

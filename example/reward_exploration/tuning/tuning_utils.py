@@ -321,13 +321,29 @@ def write_job_script(
 
     archive_lines = [
         "# ARCHIVE INTERMEDIATE OUTPUTS",
-        "echo 'Archiving intermediate models and fit plots...'",
+        "echo 'Archiving intermediate models, fit plots, and checkpoints...'",
         f"cd {shlex.quote(str(save_dir))}",
         "if [ -d models ]; then tar -czf models.tar.gz models && rm -rf models; fi",
         (
             "if [ -d fit_plots ]; then tar -czf fit_plots.tar.gz fit_plots "
             "&& rm -rf fit_plots; fi"
         ),
+        "if [ -d checkpoints ]; then",
+        (
+            "    latest_checkpoint=$(find checkpoints -mindepth 1 -maxdepth 1 "
+            "-type d -name 'trial-*' -printf '%f\\n' | sort | tail -n 1)"
+        ),
+        '    if [ -n "$latest_checkpoint" ]; then',
+        "        if [ ! -f checkpoints.tar.gz ]; then",
+        "            tar -czf checkpoints.tar.gz.tmp checkpoints",
+        "            mv checkpoints.tar.gz.tmp checkpoints.tar.gz",
+        "        fi",
+        (
+            "        find checkpoints -mindepth 1 -maxdepth 1 -type d "
+            "-name 'trial-*' ! -name \"$latest_checkpoint\" -exec rm -rf -- {} +"
+        ),
+        "    fi",
+        "fi",
         "cd - >/dev/null",
         "",
     ]

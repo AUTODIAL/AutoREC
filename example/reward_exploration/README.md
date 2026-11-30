@@ -148,7 +148,9 @@ The two Slurm scripts serve different purposes:
 Tuning outputs are written under the case's `hyperparameter_tuning/` directory. The main
 summary files are `candidate_scores.csv`, `optuna_trials.csv`,
 `optimization_history.png`, and `param_importances.png`; candidate directories contain
-configurations, checkpoints, and final validation results.
+configurations, checkpoints, and final validation results. After a successful candidate job,
+the complete checkpoint tree is stored in `checkpoints.tar.gz`; the latest checkpoint remains
+unpacked so completion checks and direct restoration continue to work.
 
 If a child job is interrupted, rerun the same `python tuning_runner.py` command after fixing
 the external cause. Completed candidates are skipped, while incomplete candidates restore

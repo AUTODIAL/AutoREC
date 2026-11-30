@@ -116,9 +116,8 @@ hyperparameter_tuning/
 │   └── config_0001.yaml
 ├── run_0000/
 │   ├── checkpoints/
-│   │   ├── trial-00001000/
-│   │   ├── ...
 │   │   └── trial-00010000/
+│   ├── checkpoints.tar.gz
 │   ├── dqn_model.keras
 │   ├── eval_results.pkl
 │   ├── eval_results.csv
@@ -133,8 +132,10 @@ hyperparameter_tuning/
 
 `candidate_scores.csv` reports the total objective and its three components for every
 candidate. `optuna_trials.csv` contains the Optuna trial table. Intermediate model and fit
-plot directories are archived after successful jobs to reduce file counts; checkpoint
-directories remain unpacked so interrupted calculations can resume.
+plot directories are archived after successful jobs to reduce file counts. The complete
+checkpoint tree is also archived, while the latest checkpoint remains unpacked for completion
+checks and direct restoration. If a job is interrupted, archiving is not reached and all
+recovery checkpoints remain unpacked.
 
 Hyperparameter tuning is expensive and does not establish generalization. Record the search
 space and selection procedure, then use the held-out test data for the final assessment.

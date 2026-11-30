@@ -5,7 +5,9 @@ from __future__ import annotations
 import importlib.util
 import os
 from pathlib import Path
+import subprocess
 import sys
+import tarfile
 import types
 
 import pandas as pd
@@ -246,7 +248,36 @@ def test_slurm_script_runs_full_candidate_and_archives_outputs(
     assert script.index('time python "$SCRIPTS"') < script.index("tar -czf models.tar.gz")
     assert "tar -czf models.tar.gz models && rm -rf models" in script
     assert "tar -czf fit_plots.tar.gz fit_plots && rm -rf fit_plots" in script
-    assert "checkpoints" not in script[script.index("# ARCHIVE INTERMEDIATE OUTPUTS") :]
+    assert "tar -czf checkpoints.tar.gz.tmp checkpoints" in script
+    assert "mv checkpoints.tar.gz.tmp checkpoints.tar.gz" in script
+    assert '! -name "$latest_checkpoint" -exec rm -rf -- {} +' in script
+
+    for trial in (1_000, 2_000, 10_000):
+        checkpoint = save_dir / "checkpoints" / f"trial-{trial:08d}"
+        checkpoint.mkdir(parents=True)
+        (checkpoint / "manifest.json").write_text("{}")
+    archive_section = script[
+        script.index("# ARCHIVE INTERMEDIATE OUTPUTS") : script.index("echo 'All done!'")
+    ]
+    subprocess.run(
+        ["bash", "-c", f"set -euo pipefail\n{archive_section}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert sorted(path.name for path in (save_dir / "checkpoints").iterdir()) == [
+        "trial-00010000"
+    ]
+    with tarfile.open(save_dir / "checkpoints.tar.gz") as archive:
+        archived_manifests = sorted(
+            name for name in archive.getnames() if name.endswith("/manifest.json")
+        )
+    assert archived_manifests == [
+        "checkpoints/trial-00001000/manifest.json",
+        "checkpoints/trial-00002000/manifest.json",
+        "checkpoints/trial-00010000/manifest.json",
+    ]
 
     commands = []
 
@@ -273,6 +304,7 @@ def test_slurm_script_runs_full_candidate_and_archives_outputs(
     assert job_id == "12345"
     assert "tar -czf models.tar.gz models && rm -rf models" in final_stage_script
     assert "tar -czf fit_plots.tar.gz fit_plots && rm -rf fit_plots" in final_stage_script
+    assert "tar -czf checkpoints.tar.gz.tmp checkpoints" in final_stage_script
     assert commands[0][0] == "sbatch"
     assert commands[1][0] == "sacct"
 
