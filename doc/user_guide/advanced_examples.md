@@ -61,6 +61,19 @@ The example's own
 [`readme.md`](https://github.com/AUTODIAL/AutoREC/blob/main/example/hyperparameter_tuning/readme.md)
 documents its arguments and output layout.
 
+## Deadloop-mitigation exploration
+
+[`example/deadloop_exploration/`](https://github.com/AUTODIAL/AutoREC/tree/main/example/deadloop_exploration)
+is a controlled copy of the full-budget tuning workflow in which both deadloop-mitigation
+thresholds are fixed above the episode action cap. This prevents the training-only mitigation
+policy from changing the next action while preserving the standard datasets, search space,
+tuning objective, checkpoint behavior, and Slurm orchestration.
+
+Use this example for a controlled comparison with the standard tuning workflow, not as a
+general recommendation to disable deadloop handling. Its
+[`readme.md`](https://github.com/AUTODIAL/AutoREC/blob/main/example/deadloop_exploration/readme.md)
+documents the experimental assumption and HPC commands.
+
 ## Example configurations and artifacts
 
 Tracked configurations under

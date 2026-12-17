@@ -15,6 +15,7 @@ for top-level scripts below assume the current directory is `example/`.
 | [`main_factory.py`](main_factory.py) | Build the same pipeline from YAML configuration | Defaults to the 50-trial demo configuration |
 | [`checkpoint/`](checkpoint/) | Compare continuous, bounded, complete-checkpoint, and model-only continuation | Four controlled 1,000-trial scenarios; intentionally expensive |
 | [`hyperparameter_tuning/`](hyperparameter_tuning/) | Run checkpointed full-budget Optuna tuning on Slurm | Potentially expensive HPC workflow |
+| [`deadloop_exploration/`](deadloop_exploration/) | Repeat full-budget tuning with both deadloop-mitigation triggers effectively disabled | Potentially expensive HPC workflow |
 | [`reward_exploration/`](reward_exploration/) | Compare the standard reward with simplified-circuit and FIM-based complexity penalties | Experimental workflows range from a 50-trial demo to 10,000-trial HPC runs |
 | [`progressive_exploration/`](progressive_exploration/) | Compare the same reward variants with three cumulative spectrum windows | Experimental workflows range from a 50-trial demo to 10,000-trial HPC runs |
 
@@ -80,6 +81,16 @@ evaluated once on separate validation data. It supports:
 See [`hyperparameter_tuning/readme.md`](hyperparameter_tuning/readme.md) for configuration,
 cluster requirements, recovery behavior, and submission commands. Its dedicated dataset
 pickle files are included in `hyperparameter_tuning/data/`.
+
+## Deadloop-mitigation exploration
+
+The [`deadloop_exploration/`](deadloop_exploration/) workflow is a controlled copy of the
+full-budget tuning example. Its only training-configuration difference is that both deadloop
+thresholds are set far above the episode action cap, preventing continuous and latent
+deadloop mitigation from changing the next action. It retains the same datasets, search
+space, tuning objective, checkpoint recovery, and Slurm orchestration so results can be
+compared with the standard tuning workflow. See
+[`deadloop_exploration/readme.md`](deadloop_exploration/readme.md) for commands and caveats.
 
 ## Reward exploration
 

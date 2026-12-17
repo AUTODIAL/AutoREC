@@ -16,14 +16,16 @@ The included `data/` directory contains three processed datasets:
 
 - `training_dataset.pkl` supplies RL interactions and the learning-curve component of the
   score.
-- `validation_dataset.pkl` supplies the success-rate and exact-circuit components.
+- `validation_dataset.pkl` supplies the success-rate component and the reported exact-circuit
+  diagnostic.
 - `test_dataset.pkl` is reserved for assessment after hyperparameter selection and is not
   loaded by the tuning workflow.
 
-`tuning_utils.compute_score` averages three components: mean episodic cumulative reward over
-the most recent 1,000 training episodes, validation success rate, and validation
-exact-circuit rate. Because tuning consults the validation set, do not report it as an
-unbiased test result.
+`tuning_utils.compute_score` averages mean episodic cumulative reward over the most recent
+1,000 training episodes and validation success rate. It also reports the exact-circuit rate
+after circuit simplification, but that diagnostic is excluded from the default tuning
+objective. Because tuning consults the validation set, do not report it as an unbiased test
+result.
 
 Paths in `base_config.yaml` are relative to the calculation working directory. Generated
 Slurm scripts change to the directory containing `main_factory.py`, so the example remains
