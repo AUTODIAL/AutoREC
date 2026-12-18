@@ -55,6 +55,9 @@ def test_deadloop_evaluation_slurm_job_uses_expected_resources():
     assert "#SBATCH --mem-per-cpu=12G" in script
     assert "#SBATCH --job-name=deadloop_eval" in script
     assert "#SBATCH --constraint=turin" in script
+    assert "RUN_DIR=${SLURM_SUBMIT_DIR:" in script
+    assert 'cd "$RUN_DIR"' in script
+    assert "BASH_SOURCE" not in script
     assert 'python evaluate_best.py "${ARGS[@]}"' in script
     subprocess.run(["bash", "-n", script_path], check=True)
 

@@ -320,7 +320,9 @@ def test_best_evaluation_wrappers_cover_all_cases_and_datasets():
         assert "#SBATCH --account=rrg-j3goals" in submit_script
         assert "MODULE_SAVELIST_NAME='basic'" in submit_script
         assert "PYTHON_ENV_PATH=$HOME/eis_env" in submit_script
-        assert 'cd "$SCRIPT_DIR"' in submit_script
+        assert "RUN_DIR=${SLURM_SUBMIT_DIR:" in submit_script
+        assert 'cd "$RUN_DIR"' in submit_script
+        assert "BASH_SOURCE" not in submit_script
         assert 'python evaluate_best.py "${ARGS[@]}"' in submit_script
         assert "tar " not in submit_script
         if case_name == "baseline":

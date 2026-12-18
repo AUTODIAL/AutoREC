@@ -13,7 +13,7 @@
 
 set -euo pipefail
 
-SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+RUN_DIR=${SLURM_SUBMIT_DIR:?Submit this job from the deadloop_exploration directory}
 
 echo "------------------------------------------------------------"
 echo "Running job ${SLURM_JOB_NAME}"
@@ -41,7 +41,7 @@ export MPLBACKEND=Agg
 module restore "${MODULE_SAVELIST_NAME}"
 source "${PYTHON_ENV_PATH}/bin/activate"
 
-cd "$SCRIPT_DIR"
+cd "$RUN_DIR"
 
 # Add --config-id, --evaluation-seed, or --force here when needed.
 ARGS=()

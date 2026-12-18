@@ -199,8 +199,57 @@ def test_best_candidate_slurm_job_uses_expected_resources():
     assert "#SBATCH --constraint=turin" in script
     assert "MODULE_SAVELIST_NAME='basic'" in script
     assert "PYTHON_ENV_PATH=$HOME/eis_env" in script
+    assert "RUN_DIR=${SLURM_SUBMIT_DIR:" in script
+    assert 'cd "$RUN_DIR"' in script
+    assert "BASH_SOURCE" not in script
     assert 'python evaluate_best.py "${ARGS[@]}"' in script
     subprocess.run(["bash", "-n", script_path], check=True)
+
+
+def test_best_candidate_slurm_job_runs_from_submit_directory(tmp_path):
+    run_dir = tmp_path / "calculation"
+    spool_dir = tmp_path / "spool"
+    fake_bin = tmp_path / "bin"
+    activation = tmp_path / "home" / "eis_env" / "bin" / "activate"
+    run_dir.mkdir()
+    spool_dir.mkdir()
+    fake_bin.mkdir()
+    activation.parent.mkdir(parents=True)
+    activation.touch()
+    (run_dir / "evaluate_best.py").touch()
+
+    for command in ("module", "scontrol"):
+        executable = fake_bin / command
+        executable.write_text("#!/bin/sh\nexit 0\n")
+        executable.chmod(0o755)
+    fake_python = fake_bin / "python"
+    fake_python.write_text('#!/bin/sh\ntest "$PWD/$1" = "$EXPECTED_EVALUATOR"\n')
+    fake_python.chmod(0o755)
+
+    spooled_script = spool_dir / "slurm_script"
+    spooled_script.write_text((EXAMPLE_DIR / "submit_eval_job.sh").read_text())
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "EXPECTED_EVALUATOR": str(run_dir / "evaluate_best.py"),
+            "HOME": str(tmp_path / "home"),
+            "PATH": f"{fake_bin}:{environment['PATH']}",
+            "SLURM_JOB_ID": "12345",
+            "SLURM_JOB_NAME": "hyperparameter_eval",
+            "SLURM_SUBMIT_DIR": str(run_dir),
+        }
+    )
+
+    completed = subprocess.run(
+        ["bash", spooled_script],
+        cwd=spool_dir,
+        env=environment,
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_worker_trains_or_resumes_to_full_budget_before_validation(
