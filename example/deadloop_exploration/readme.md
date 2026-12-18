@@ -160,3 +160,25 @@ recovery checkpoints remain unpacked.
 
 Hyperparameter tuning is expensive and does not establish generalization. Record the search
 space and selection procedure, then use the held-out test data for the final assessment.
+
+## Evaluate the best candidate
+
+After tuning completes, evaluate the highest-scoring candidate on the complete training,
+validation, and held-out test datasets from this directory:
+
+```bash
+python evaluate_best.py
+```
+
+On Slurm, submit the accompanying 12-hour evaluation job instead:
+
+```bash
+sbatch submit_eval_job.sh
+```
+
+The evaluator writes `eval_results_<dataset>.pkl` directly under
+`hyperparameter_tuning/`. Dataset-specific plots are archived as
+`fit_plots_<dataset>.tar.gz`, and the uncompressed directories are removed after successful
+archive creation. Completed datasets are skipped when both outputs exist; use `--force` to
+regenerate them or `--config-id ID` to evaluate another completed candidate. Selection and
+output metadata are recorded in `best_candidate_evaluation.json`.

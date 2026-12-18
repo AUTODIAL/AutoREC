@@ -35,6 +35,11 @@ def stage_worker():
     return _load_module("hyperparameter_stage_worker", "main_factory.py")
 
 
+@pytest.fixture(scope="module")
+def best_evaluator():
+    return _load_module("hyperparameter_best_evaluator", "evaluate_best.py")
+
+
 def test_runner_defaults_match_documented_tuning_schedule():
     runner = (EXAMPLE_DIR / "runner.py").read_text()
 
@@ -50,6 +55,152 @@ def test_evaluation_results_are_published_atomically(tmp_path, stage_worker):
     assert pd.read_pickle(tmp_path / "eval_results.pkl").equals(results)
     assert pd.read_csv(tmp_path / "eval_results.csv").equals(results)
     assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_best_candidate_evaluator_selects_and_publishes_outputs(tmp_path, best_evaluator):
+    pd.DataFrame({"config_id": [4, 2, 3], "score": [0.8, 0.8, 0.7]}).to_csv(
+        tmp_path / "candidate_scores.csv", index=False
+    )
+    assert best_evaluator.select_candidate(tmp_path) == {"config_id": 2, "score": 0.8}
+    assert best_evaluator.select_candidate(tmp_path, config_id=3) == {
+        "config_id": 3,
+        "score": 0.7,
+    }
+
+    fit_plots = tmp_path / "fit_plots"
+    fit_plots.mkdir()
+    (fit_plots / "fit.png").write_bytes(b"plot")
+    results = pd.DataFrame({"found_solution": [True]})
+    result_path, archive_path = best_evaluator._publish_evaluation(results, tmp_path, "test")
+
+    assert pd.read_pickle(result_path).equals(results)
+    assert not (tmp_path / "eval_results_test.csv").exists()
+    assert not fit_plots.exists()
+    with tarfile.open(archive_path) as archive:
+        assert archive.getnames() == ["fit_plots_test", "fit_plots_test/fit.png"]
+
+
+def test_best_candidate_evaluator_runs_and_skips_all_datasets(
+    tmp_path, best_evaluator, monkeypatch
+):
+    example_dir = tmp_path / "example"
+    tuning_dir = example_dir / "hyperparameter_tuning"
+    config_dir = tuning_dir / "configs"
+    run_dir = tuning_dir / "run_0001"
+    data_dir = example_dir / "data"
+    config_dir.mkdir(parents=True)
+    run_dir.mkdir()
+    data_dir.mkdir()
+    pd.DataFrame({"config_id": [1], "score": [0.75]}).to_csv(
+        tuning_dir / "candidate_scores.csv", index=False
+    )
+    pd.DataFrame({"dataset_name": ["test"]}).to_pickle(data_dir / "test_dataset.pkl")
+    (run_dir / "dqn_model.keras").touch()
+    (config_dir / "config_0001.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "environment": {"training": {}, "eval": {}},
+                "agent": {"save_dir": str(run_dir), "random_seed": 7},
+            }
+        )
+    )
+
+    calls = []
+
+    class FakeEnvironment:
+        EIS_INPUT_SIZE = 2
+
+        def __init__(self, dataset=None, **kwargs):
+            self.dataset = dataset
+            self.name = dataset["dataset_name"].iloc[0]
+
+    class FakeAgent:
+        action_cap = 24
+
+        def __init__(self, training_env, validation_env):
+            self.training_env = training_env
+            self.eval_env = validation_env
+
+        def load_model(self, path):
+            calls.append(("load_model", path.name))
+
+        def set_eval_env(self, environment):
+            self.eval_env = environment
+
+        def eval_all_eis(self, *, max_actions, verbose, use_eval_env):
+            environment = self.eval_env if use_eval_env else self.training_env
+            calls.append(("evaluate", environment.name))
+            fit_plots = tuning_dir / "fit_plots"
+            fit_plots.mkdir()
+            (fit_plots / f"{environment.name}.png").write_bytes(b"plot")
+            return pd.DataFrame({"dataset_name": [environment.name]})
+
+    def build_pipeline(config):
+        assert Path(config["agent"]["save_dir"]) == tuning_dir
+        training_env = FakeEnvironment(pd.DataFrame({"dataset_name": ["training"]}))
+        validation_env = FakeEnvironment(pd.DataFrame({"dataset_name": ["validation"]}))
+        return (
+            None,
+            None,
+            training_env,
+            validation_env,
+            FakeAgent(training_env, validation_env),
+        )
+
+    runtime_module = types.ModuleType("autorec.runtime")
+    runtime_module.configure_autorec_runtime = lambda **kwargs: None
+    factory_module = types.ModuleType("autorec.factory")
+    factory_module.pipeline_builder = None
+    utils_module = types.ModuleType("autorec.utils")
+    utils_module.set_global_seed = lambda *args: None
+    worker_module = types.ModuleType("main_factory")
+    worker_module._configure_deterministic_tensorflow = lambda: None
+    worker_module._set_evaluation_seed = lambda seed: calls.append(("seed", seed))
+    monkeypatch.setitem(sys.modules, "autorec.runtime", runtime_module)
+    monkeypatch.setitem(sys.modules, "autorec.factory", factory_module)
+    monkeypatch.setitem(sys.modules, "autorec.utils", utils_module)
+    monkeypatch.setitem(sys.modules, "main_factory", worker_module)
+    monkeypatch.setattr(best_evaluator, "DIRECTORY", example_dir)
+
+    metadata = best_evaluator.evaluate_best_candidate(
+        tuning_dir=tuning_dir,
+        evaluation_seed=11,
+        pipeline_builder_function=build_pipeline,
+    )
+
+    assert metadata["config_id"] == 1
+    assert [call[1] for call in calls if call[0] == "evaluate"] == [
+        "training",
+        "validation",
+        "test",
+    ]
+    assert len([call for call in calls if call == ("seed", 11)]) == 3
+    for dataset_name in best_evaluator.EVALUATION_NAMES:
+        assert (tuning_dir / f"eval_results_{dataset_name}.pkl").is_file()
+        assert (tuning_dir / f"fit_plots_{dataset_name}.tar.gz").is_file()
+        assert not (tuning_dir / f"eval_results_{dataset_name}.csv").exists()
+
+    evaluation_count = len([call for call in calls if call[0] == "evaluate"])
+    best_evaluator.evaluate_best_candidate(
+        tuning_dir=tuning_dir,
+        evaluation_seed=11,
+        pipeline_builder_function=build_pipeline,
+    )
+    assert len([call for call in calls if call[0] == "evaluate"]) == evaluation_count
+
+
+def test_best_candidate_slurm_job_uses_expected_resources():
+    script_path = EXAMPLE_DIR / "submit_eval_job.sh"
+    script = script_path.read_text()
+
+    assert "#SBATCH --time=12:00:00" in script
+    assert "#SBATCH --cpus-per-task=2" in script
+    assert "#SBATCH --mem-per-cpu=12G" in script
+    assert "#SBATCH --constraint=turin" in script
+    assert "MODULE_SAVELIST_NAME='basic'" in script
+    assert "PYTHON_ENV_PATH=$HOME/eis_env" in script
+    assert 'python evaluate_best.py "${ARGS[@]}"' in script
+    subprocess.run(["bash", "-n", script_path], check=True)
 
 
 def test_worker_trains_or_resumes_to_full_budget_before_validation(

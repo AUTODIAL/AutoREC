@@ -1,6 +1,7 @@
 """Checks for the no-deadloop-mitigation tuning exploration."""
 
 from pathlib import Path
+import subprocess
 
 import yaml
 
@@ -24,6 +25,7 @@ def test_deadloop_exploration_changes_only_deadloop_thresholds():
 
 def test_deadloop_exploration_preserves_tuning_workflow_and_data():
     for filename in (
+        "evaluate_best.py",
         "main_factory.py",
         "requirements.txt",
         "runner.py",
@@ -42,6 +44,19 @@ def test_deadloop_exploration_preserves_tuning_workflow_and_data():
         assert (EXPLORATION_DIR / "data" / filename).read_bytes() == (
             REFERENCE_DIR / "data" / filename
         ).read_bytes()
+
+
+def test_deadloop_evaluation_slurm_job_uses_expected_resources():
+    script_path = EXPLORATION_DIR / "submit_eval_job.sh"
+    script = script_path.read_text()
+
+    assert "#SBATCH --time=12:00:00" in script
+    assert "#SBATCH --cpus-per-task=2" in script
+    assert "#SBATCH --mem-per-cpu=12G" in script
+    assert "#SBATCH --job-name=deadloop_eval" in script
+    assert "#SBATCH --constraint=turin" in script
+    assert 'python evaluate_best.py "${ARGS[@]}"' in script
+    subprocess.run(["bash", "-n", script_path], check=True)
 
 
 def test_deadloop_thresholds_are_fixed_outside_the_search_space():
