@@ -41,3 +41,8 @@ reward environment. The identifiability threshold remains fixed at `1e-6` and is
 of the search space. Training uses `../../data/training_dataset.pkl`, while final tuning
 scores use `../../data/validation_dataset.pkl`. See the parent [reward exploration
 README](../README.md#hyperparameter-tuning) for requirements, recovery, and outputs.
+
+After tuning completes, run `python evaluate_best.py` on a compute node or within an
+interactive allocation, or submit `sbatch submit_eval_job.sh`, to evaluate the
+highest-scoring candidate on all five datasets. See the parent [evaluation
+instructions](../README.md#evaluate-the-best-tuned-candidate).

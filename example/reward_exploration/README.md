@@ -157,3 +157,37 @@ the external cause. Completed candidates are skipped, while incomplete candidate
 their newest checkpoint and train only the remaining trials. The wrappers depend on the
 shared `tuning/` package and sibling `example/data/` directory; preserve that relative
 layout when copying the workflow to HPC storage.
+
+### Evaluate the best tuned candidate
+
+After tuning, run the case-local evaluator from the same experiment directory:
+
+```bash
+python evaluate_best.py
+```
+
+For a Slurm calculation using the same resource and environment settings as the tuning
+jobs, submit the accompanying evaluation job instead:
+
+```bash
+sbatch submit_eval_job.sh
+```
+
+Edit the `ARGS` array in `submit_eval_job.sh` when `--config-id`, `--evaluation-seed`, or
+`--force` is needed.
+
+The evaluator reads `hyperparameter_tuning/candidate_scores.csv`, selects the highest score,
+and breaks ties using the lower stable configuration ID. It loads that candidate's final
+model and evaluates the complete training, validation, test, battery, and experimental
+datasets. Use `--config-id ID` to select another completed candidate explicitly.
+
+Results are written directly under `hyperparameter_tuning/` as
+`eval_results_<dataset>.pkl`. Fit plots are archived beside them as
+`fit_plots_<dataset>.tar.gz`; the uncompressed plot directory is removed only after the
+archive succeeds. An evaluation is skipped when both its result pickle and fit-plot archive
+exist. Pass `--force` to regenerate every dataset.
+
+The selected configuration, tuning score, model path, evaluation seed, and output paths are
+recorded in `hyperparameter_tuning/best_candidate_evaluation.json`. Run this evaluation on a
+compute node or within an interactive allocation because it performs circuit fitting for all
+five datasets.

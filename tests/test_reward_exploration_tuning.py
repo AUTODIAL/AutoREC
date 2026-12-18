@@ -5,13 +5,14 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import types
 
 import pandas as pd
 import pytest
 import yaml
 
-from example.reward_exploration.tuning import stage, tuning_utils
+from example.reward_exploration.tuning import evaluate_best, stage, tuning_utils
 
 
 CASES = (
@@ -126,6 +127,207 @@ def test_reward_tuning_score_excludes_exact_rate_and_simplifies_by_default(
     assert score == pytest.approx(1.0)
     assert components == pytest.approx((1.0, 1.0, 0.0))
     assert simplified == [("R1-R2", [1.0, 2.0])]
+
+
+def test_best_candidate_selection_is_deterministic_and_supports_override(tmp_path):
+    pd.DataFrame(
+        {
+            "config_id": [8, 3, 5],
+            "score": [0.8, 0.8, 0.7],
+        }
+    ).to_csv(tmp_path / "candidate_scores.csv", index=False)
+
+    assert evaluate_best.select_candidate(tmp_path) == {"config_id": 3, "score": 0.8}
+    assert evaluate_best.select_candidate(tmp_path, config_id=5) == {
+        "config_id": 5,
+        "score": 0.7,
+    }
+    with pytest.raises(ValueError, match="no completed candidate score"):
+        evaluate_best.select_candidate(tmp_path, config_id=4)
+
+
+def test_best_evaluation_publishes_pickle_and_compressed_plots_only(tmp_path):
+    fit_plots = tmp_path / "fit_plots"
+    fit_plots.mkdir()
+    (fit_plots / "fit.png").write_bytes(b"plot")
+    results = pd.DataFrame({"found_solution": [True, False]})
+
+    result_path, archive_path = evaluate_best._publish_evaluation(
+        results, tmp_path, "training"
+    )
+
+    assert pd.read_pickle(result_path).equals(results)
+    assert not (tmp_path / "eval_results_training.csv").exists()
+    assert archive_path.name == "fit_plots_training.tar.gz"
+    assert not fit_plots.exists()
+    assert not (tmp_path / "fit_plots_training").exists()
+    with tarfile.open(archive_path) as archive:
+        assert archive.getnames() == [
+            "fit_plots_training",
+            "fit_plots_training/fit.png",
+        ]
+    assert evaluate_best._evaluation_complete(tmp_path, "training")
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_best_evaluator_runs_all_datasets_with_case_pipeline(tmp_path, monkeypatch):
+    case_dir = tmp_path / "reward_exploration" / "case"
+    tuning_dir = case_dir / "hyperparameter_tuning"
+    config_dir = tuning_dir / "configs"
+    run_dir = tuning_dir / "run_0003"
+    config_dir.mkdir(parents=True)
+    run_dir.mkdir()
+    pd.DataFrame({"config_id": [3], "score": [0.75]}).to_csv(
+        tuning_dir / "candidate_scores.csv", index=False
+    )
+    (run_dir / "dqn_model.keras").touch()
+    (config_dir / "config_0003.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "dataprep": {
+                    "training": {"path": "../../data/training_dataset.pkl"},
+                    "eval": {"path": "../../data/validation_dataset.pkl"},
+                },
+                "environment": {"training": {}, "eval": {}},
+                "agent": {"save_dir": str(run_dir), "random_seed": 7},
+            }
+        )
+    )
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    for dataset_name in ("test", "battery", "experimental"):
+        pd.DataFrame({"dataset_name": [dataset_name]}).to_pickle(
+            data_dir / f"{dataset_name}_dataset.pkl"
+        )
+
+    calls = []
+
+    class FakeEnvironment:
+        EIS_INPUT_SIZE = 2
+
+        def __init__(self, dataset=None, **kwargs):
+            self.dataset = dataset
+            self.name = dataset["dataset_name"].iloc[0]
+
+    class FakeAgent:
+        action_cap = 24
+
+        def __init__(self, training_env, validation_env, save_dir):
+            self.training_env = training_env
+            self.eval_env = validation_env
+            self.save_dir = save_dir
+
+        def load_model(self, path):
+            calls.append(("load_model", path.name))
+
+        def set_eval_env(self, environment):
+            self.eval_env = environment
+
+        def eval_all_eis(self, *, max_actions, verbose, use_eval_env):
+            environment = self.eval_env if use_eval_env else self.training_env
+            calls.append(("evaluate", environment.name, max_actions, verbose))
+            fit_plots = self.save_dir / "fit_plots"
+            fit_plots.mkdir()
+            (fit_plots / f"{environment.name}.png").write_bytes(b"plot")
+            return pd.DataFrame({"dataset_name": [environment.name]})
+
+    def build_pipeline(config):
+        assert Path.cwd() == case_dir
+        assert Path(config["agent"]["save_dir"]) == tuning_dir
+        training_env = FakeEnvironment(pd.DataFrame({"dataset_name": ["training"]}))
+        validation_env = FakeEnvironment(pd.DataFrame({"dataset_name": ["validation"]}))
+        return (
+            None,
+            None,
+            training_env,
+            validation_env,
+            FakeAgent(training_env, validation_env, tuning_dir),
+        )
+
+    runtime_module = types.ModuleType("autorec.runtime")
+    runtime_module.configure_autorec_runtime = lambda **kwargs: calls.append(
+        ("configure_runtime", kwargs)
+    )
+    factory_module = types.ModuleType("autorec.factory")
+    factory_module.pipeline_builder = None
+    utils_module = types.ModuleType("autorec.utils")
+    utils_module.set_global_seed = lambda seed, deterministic: calls.append(
+        ("initial_seed", seed, deterministic)
+    )
+    monkeypatch.setitem(sys.modules, "autorec.runtime", runtime_module)
+    monkeypatch.setitem(sys.modules, "autorec.factory", factory_module)
+    monkeypatch.setitem(sys.modules, "autorec.utils", utils_module)
+    monkeypatch.setattr(
+        stage,
+        "_configure_deterministic_tensorflow",
+        lambda: calls.append(("configure_tensorflow",)),
+    )
+    monkeypatch.setattr(
+        stage,
+        "_set_evaluation_seed",
+        lambda seed: calls.append(("evaluation_seed", seed)),
+    )
+
+    metadata = evaluate_best.evaluate_best_candidate(
+        case_dir=case_dir,
+        tuning_dir=tuning_dir,
+        evaluation_seed=11,
+        pipeline_builder_function=build_pipeline,
+        prepare_runtime_function=lambda: calls.append(("prepare_case_runtime",)),
+    )
+
+    assert metadata["config_id"] == 3
+    assert metadata["score"] == pytest.approx(0.75)
+    assert [call[1] for call in calls if call[0] == "evaluate"] == list(
+        evaluate_best.EVALUATION_NAMES
+    )
+    assert len([call for call in calls if call == ("evaluation_seed", 11)]) == 5
+    for dataset_name in evaluate_best.EVALUATION_NAMES:
+        assert (tuning_dir / f"eval_results_{dataset_name}.pkl").is_file()
+        assert (tuning_dir / f"fit_plots_{dataset_name}.tar.gz").is_file()
+        assert not (tuning_dir / f"eval_results_{dataset_name}.csv").exists()
+    assert not (tuning_dir / "fit_plots").exists()
+    assert not list(tuning_dir.glob("fit_plots_*/"))
+    assert (tuning_dir / "best_candidate_evaluation.json").is_file()
+
+    evaluation_count = len([call for call in calls if call[0] == "evaluate"])
+    evaluate_best.evaluate_best_candidate(
+        case_dir=case_dir,
+        tuning_dir=tuning_dir,
+        evaluation_seed=11,
+        pipeline_builder_function=build_pipeline,
+    )
+    assert len([call for call in calls if call[0] == "evaluate"]) == evaluation_count
+
+
+def test_best_evaluation_wrappers_cover_all_cases_and_datasets():
+    assert evaluate_best.EVALUATION_NAMES == (
+        "training",
+        "validation",
+        "test",
+        "battery",
+        "experimental",
+    )
+    for case_name in CASES:
+        wrapper = (REWARD_ROOT / case_name / "evaluate_best.py").read_text()
+        submit_script = (REWARD_ROOT / case_name / "submit_eval_job.sh").read_text()
+        assert "reward_exploration.tuning.evaluate_best import main" in wrapper
+        assert "main(" in wrapper
+        assert "#SBATCH --time=12:00:00" in submit_script
+        assert "#SBATCH --cpus-per-task=2" in submit_script
+        assert "#SBATCH --mem-per-cpu=12G" in submit_script
+        assert "#SBATCH --constraint=turin" in submit_script
+        assert "#SBATCH --account=rrg-j3goals" in submit_script
+        assert "MODULE_SAVELIST_NAME='basic'" in submit_script
+        assert "PYTHON_ENV_PATH=$HOME/eis_env" in submit_script
+        assert 'cd "$SCRIPT_DIR"' in submit_script
+        assert 'python evaluate_best.py "${ARGS[@]}"' in submit_script
+        assert "tar " not in submit_script
+        if case_name == "baseline":
+            assert "build_experimental_pipeline" not in wrapper
+        else:
+            assert "build_experimental_pipeline" in wrapper
+            assert "prepare_experimental_runtime" in wrapper
 
 
 def test_shared_reward_worker_configures_runtime_before_full_budget_recovery(

@@ -32,3 +32,8 @@ configuration uses `../../data/training_dataset.pkl` for training and
 `../../data/validation_dataset.pkl` for its final score; it does not use held-out test,
 battery, or experimental results. See the parent [reward exploration
 README](../README.md#hyperparameter-tuning) for recovery, outputs, and requirements.
+
+After tuning completes, run `python evaluate_best.py` on a compute node or within an
+interactive allocation, or submit `sbatch submit_eval_job.sh`, to evaluate the
+highest-scoring candidate on all five datasets. See the parent [evaluation
+instructions](../README.md#evaluate-the-best-tuned-candidate).
