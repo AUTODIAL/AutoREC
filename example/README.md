@@ -17,6 +17,7 @@ for top-level scripts below assume the current directory is `example/`.
 | [`hyperparameter_tuning/`](hyperparameter_tuning/) | Run checkpointed full-budget Optuna tuning on Slurm | Potentially expensive HPC workflow |
 | [`deadloop_exploration/`](deadloop_exploration/) | Repeat full-budget tuning with both deadloop-mitigation triggers effectively disabled | Potentially expensive HPC workflow |
 | [`reward_exploration/`](reward_exploration/) | Compare the standard reward with simplified-circuit and FIM-based complexity penalties | Experimental workflows range from a 50-trial demo to 10,000-trial HPC runs |
+| [`x2_range_exploration/`](x2_range_exploration/) | Repeat the reward comparisons with X2-range ECM parameter fitting | Experimental workflows range from a 50-trial demo to 10,000-trial HPC runs |
 | [`progressive_exploration/`](progressive_exploration/) | Compare the same reward variants with three cumulative spectrum windows | Experimental workflows range from a 50-trial demo to 10,000-trial HPC runs |
 
 ## Direct Python construction
@@ -109,6 +110,17 @@ comparing these methods. The included tests validate the reward calculations and
 mechanics, but they do not demonstrate that one reward produces better circuits or training
 performance. See [`reward_exploration/README.md`](reward_exploration/README.md) for the
 formulas, local commands, HPC workflow, and scientific validation caveats.
+
+## X2-range fitting exploration
+
+The [`x2_range_exploration/`](x2_range_exploration/) collection repeats all four reward
+cases while replacing the log-B residual used for ECM parameter fitting with real and
+imaginary residuals normalized by their respective measured impedance ranges. It retains
+AutoREC's standard fitting bounds, restart schedule, convergence metric, rewards, datasets,
+checkpointing, tuning, and evaluation workflows. The implementation is example-local and
+does not change AutoREC's default fitting behavior. See
+[`x2_range_exploration/README.md`](x2_range_exploration/README.md) for the exact objective,
+commands, and comparison constraints.
 
 ## Progressive reward exploration
 
