@@ -157,6 +157,12 @@ interval options. By default, it runs one seeded baseline and four other initial
 then nine batches of five candidates, for 50 full-budget candidates in total. The runner
 submits and monitors compute jobs and should not itself be submitted as a Slurm job.
 
+After all candidates are complete and the final tuning reports are written,
+`tuning_runner.py` immediately submits the case-local `submit_eval_job.sh`. The resolved
+`--target-dir` is forwarded to that job, so nondefault tuning output locations are evaluated
+correctly. The runner prints the evaluation job ID but does not wait for this final job to
+finish.
+
 The two Slurm scripts serve different purposes:
 
 - `submit_job.sh` trains one selected configuration and evaluates all four datasets.
@@ -191,8 +197,14 @@ jobs, submit the accompanying evaluation job instead:
 sbatch submit_eval_job.sh
 ```
 
-Edit the `ARGS` array in `submit_eval_job.sh` when `--config-id`, `--evaluation-seed`, or
-`--force` is needed.
+Arguments after the Slurm script are forwarded to `evaluate_best.py`. For example, a manual
+reevaluation can be submitted with:
+
+```bash
+sbatch submit_eval_job.sh --force
+```
+
+Use the same mechanism for `--config-id`, `--evaluation-seed`, or `--tuning-dir`.
 
 The evaluator reads `hyperparameter_tuning/candidate_scores.csv`, selects the highest score,
 and breaks ties using the lower stable configuration ID. It loads that candidate's final

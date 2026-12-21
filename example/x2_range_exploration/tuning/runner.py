@@ -37,6 +37,7 @@ from .tuning_utils import (
     ConfigurationHandler,
     block_until_completed,
     compute_score,
+    submit_slurm_script,
     write_job_script,
 )
 
@@ -385,6 +386,13 @@ def main(case_dir: Path | None = None) -> None:
     print(f"Best score: {best_trial.value:.6f}")
     print(f"Best configuration ID: {handler.get_config_id(best_config)}")
     pprint(best_trial.params, sort_dicts=False)
+
+    evaluation_script = python_file.parent / "submit_eval_job.sh"
+    evaluation_job_id = submit_slurm_script(
+        evaluation_script,
+        script_args=("--tuning-dir", results_dir),
+    )
+    print(f"Submitted best-candidate evaluation job {evaluation_job_id}.")
 
 
 if __name__ == "__main__":

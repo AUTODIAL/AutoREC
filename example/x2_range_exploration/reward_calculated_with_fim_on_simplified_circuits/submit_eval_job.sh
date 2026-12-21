@@ -43,8 +43,8 @@ source "${PYTHON_ENV_PATH}/bin/activate"
 
 cd "$RUN_DIR"
 
-# Add --config-id, --evaluation-seed, or --force here when needed.
-ARGS=()
+# Optional arguments after the Slurm script are forwarded to evaluate_best.py.
+ARGS=("$@")
 
 echo "Running script: evaluate_best.py"
 echo "Arguments: ${ARGS[*]}"

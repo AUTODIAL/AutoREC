@@ -15,6 +15,7 @@ from example.x2_range_exploration.reward_calculated_with_continuous_fim_on_simpl
 from example.x2_range_exploration.reward_calculated_with_fim_on_simplified_circuits import (
     environment as fim_environment,
 )
+from example.x2_range_exploration.tuning import tuning_utils
 
 
 REPOSITORY_ROOT = Path(__file__).parents[1]
@@ -124,3 +125,57 @@ def test_x2_range_suite_preserves_reward_configs_and_uses_local_package():
         assert "x2_range_exploration" in combined_python
         assert (case_dir / "submit_job.sh").is_file()
         assert (case_dir / "submit_eval_job.sh").is_file()
+
+
+def test_tuning_runner_submits_final_evaluation_with_resolved_results_dir(
+    tmp_path, monkeypatch
+):
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    script = case_dir / "submit_eval_job.sh"
+    script.touch()
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return type(
+            "Result",
+            (),
+            {"returncode": 0, "stdout": "Submitted batch job 12345\n", "stderr": ""},
+        )()
+
+    monkeypatch.setattr(tuning_utils.subprocess, "run", fake_run)
+    results_dir = tmp_path / "custom results"
+
+    job_id = tuning_utils.submit_slurm_script(
+        script,
+        script_args=("--tuning-dir", results_dir),
+    )
+
+    assert job_id == "12345"
+    assert calls == [
+        (
+            [
+                "sbatch",
+                "submit_eval_job.sh",
+                "--tuning-dir",
+                str(results_dir),
+            ],
+            {
+                "cwd": case_dir,
+                "capture_output": True,
+                "text": True,
+                "check": False,
+            },
+        )
+    ]
+
+    runner_source = (EXPLORATION_ROOT / "tuning" / "runner.py").read_text()
+    completion = runner_source.index('print("Hyperparameter tuning completed.")')
+    submission = runner_source.index("evaluation_job_id = submit_slurm_script")
+    assert completion < submission
+    assert 'script_args=("--tuning-dir", results_dir)' in runner_source
+
+    for case_name in CASES:
+        submit_script = (EXPLORATION_ROOT / case_name / "submit_eval_job.sh").read_text()
+        assert 'ARGS=("$@")' in submit_script

@@ -435,6 +435,46 @@ def write_job_script(
         raise RuntimeError(f"Could not parse a Slurm job ID from: {output!r}")
 
 
+def submit_slurm_script(
+    script_file: Union[str, Path],
+    script_args: Optional[Sequence[Union[str, int, Path]]] = None,
+) -> str:
+    """Submit an existing Slurm script from its own directory.
+
+    Submitting with ``cwd=script_file.parent`` ensures that Slurm records the case directory
+    in ``SLURM_SUBMIT_DIR``. Positional values after the script path are passed to the batch
+    script and can be forwarded to its Python entry point.
+    """
+    script_file = Path(script_file).resolve()
+    if not script_file.is_file():
+        raise FileNotFoundError(f"Slurm script not found: {script_file}")
+
+    command = [
+        "sbatch",
+        script_file.name,
+        *(str(value) for value in (script_args or ())),
+    ]
+    result = subprocess.run(
+        command,
+        cwd=script_file.parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    output = result.stdout.strip()
+    print(f"Submitted job with command: {shlex.join(command)}")
+    print(f"Output: {output}")
+    if result.returncode:
+        raise RuntimeError(f"Slurm submission failed: {result.stderr.strip()}")
+
+    match = re.search(r"Submitted batch job (\d+)", output)
+    if not match:
+        raise RuntimeError(f"Could not parse a Slurm job ID from: {output!r}")
+    job_id = match.group(1)
+    print(f"Job ID: {job_id}")
+    return job_id
+
+
 def block_until_completed(
     jobid_list: list,
     poll_interval: int = 60,
