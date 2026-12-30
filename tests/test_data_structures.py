@@ -84,3 +84,15 @@ def test_history_cache_uses_circuit_and_eis_index_key():
 def test_history_cache_rejects_unknown_cache_type():
     with pytest.raises(ValueError, match="cache_type"):
         HistoryCache(cache_type="unknown")
+
+
+def test_circular_buffer_row_access_excludes_unused_capacity():
+    buffer = CircularBuffer(capacity=4, dtypes=[("idx", "i4")])
+    assert len(buffer[:]) == 0
+    buffer.add(idx=7)
+    buffer.add(idx=9)
+
+    assert list(buffer[:]["idx"]) == [7, 9]
+    assert buffer[-1]["idx"] == 9
+    with pytest.raises(IndexError):
+        buffer[2]
