@@ -68,11 +68,11 @@ class CircularBuffer:
     def __getitem__(self, key):
         """
         Allow indexing like buffer[0:100] or buffer['EIS']
-        Returns view of the buffer data
+        Index only populated entries in physical storage order.
         """
         if isinstance(key, str):
             # Access column: buffer['EIS']
             return self.buffer[key][: self.size]
         else:
             # Access rows: buffer[0:10]
-            return self.buffer[key]
+            return self.buffer[: self.size][key]
